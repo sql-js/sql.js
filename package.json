@@ -1,6 +1,6 @@
 {
 	"name": "sql.js",
-	"version": "1.17.0",
+	"version": "1.17.1",
 	"description": "SQLite library with support for opening and writing databases, prepared statements, and more. Compiled to WebAssembly with Emscripten, with JavaScript bindings.",
 	"keywords": [
 		"sql",
@@ -50,8 +50,8 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"clean-jsdoc-theme": "^5.2.1",
-		"eslint": "^10.14.0",
+		"clean-jsdoc-theme": "^5.3.0",
+		"eslint": "^10.16.0",
 		"globals": "^17.14.0",
 		"jsdoc": "^4.0.5"
 	}
