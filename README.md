@@ -248,6 +248,23 @@ You will need to download `worker.sql-wasm.js` and `sql-wasm.wasm` from the [rel
 
 For a single-file worker, use `worker.sql-wasm-inline.js`; it includes the WebAssembly binary and needs no companion file.
 
+Each worker manages one database. Send requests with `worker.postMessage({ id, action, ...fields })` and listen for responses in `worker.onmessage`. Use a distinct `id` for each outstanding request. The worker returns that `id` in its responses.
+
+The worker supports the following actions.
+
+| Action | Request fields | Response fields (in addition to `id`) |
+| --- | --- | --- |
+| `open` | Optional `buffer` containing SQLite database bytes. Omit it to create an empty database. | `ready: true` |
+| `exec` | `sql`, optional `params` and `config` | `results`, an array of `{ columns, values }` objects |
+| `each` | `sql`, optional `params` and `config` | One `{ row, finished: false }` message per row, followed by `{ finished: true }` |
+| `getRowsModified` | None | `rowsModified`, the number of rows modified by the last statement |
+| `export` | None | `buffer`, a `Uint8Array` containing the database file |
+| `close` | None | No additional fields |
+
+Calling `open` replaces any database currently held by the worker. If no database is open, `exec` and `each` create an empty one automatically. `getRowsModified` and `export` require an open database. Call `close` to release the database. Call `worker.terminate()` when the worker itself is no longer needed.
+
+The message API provides query execution, row-by-row results and database persistence. To hold a `Statement` object across multiple calls, register a JavaScript function or aggregate with SQLite, or call other methods of `Database`, use the main sql.js API (or use it inside a custom worker). SQL execution errors are returned as an `error` field on the response. `worker.onerror` handles errors from the worker itself.
+
 Example:
 ```html
 <script>
