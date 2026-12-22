@@ -85,6 +85,10 @@ function testIsolatedNodeBuild(file) {
 }
 
 async function main() {
+    const packageMetadata = require("../package.json");
+    assert.deepEqual(require("sql.js/package.json"), packageMetadata);
+    const esmMetadata = await import("sql.js/package.json", { with: { type: "json" } });
+    assert.deepEqual(esmMetadata.default, packageMetadata);
     for (const suffix of ["", "-debug"]) {
         const file = "sql-wasm-inline" + suffix + ".js";
         assert.equal(fs.existsSync(path.join(__dirname, "../dist", "sql-wasm-inline" + suffix + ".wasm")), false);

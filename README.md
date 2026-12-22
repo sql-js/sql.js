@@ -32,6 +32,8 @@ In a browser, load `<script src="/dist/sql-wasm-inline.js"></script>` and call `
 
 By default, *sql.js* uses [wasm](https://developer.mozilla.org/en-US/docs/WebAssembly), and thus needs to load a `.wasm` file in addition to the javascript library. You can find this file in `./node_modules/sql.js/dist/sql-wasm.wasm` after installing sql.js from npm, and instruct your bundler to add it to your static assets or load it from [a CDN](https://cdnjs.com/libraries/sql.js). Then use the [`locateFile`](https://emscripten.org/docs/api_reference/module.html#Module.locateFile) property of the configuration object passed to `initSqlJs` to indicate where the file is. If you use an asset builder such as webpack, you can automate this. See [this demo of how to integrate sql.js with webpack (and react)](https://github.com/sql-js/react-sqljs-demo).
 
+If a bundler loads the WebAssembly file from a versioned CDN URL, it can read the installed package version from `sql.js/package.json` (for example, `import metadata from 'sql.js/package.json' with { type: 'json' }` or `require('sql.js/package.json')`). Use `metadata.version` to keep the JavaScript and WebAssembly assets on the same release.
+
 ```javascript
 const initSqlJs = require('sql.js');
 // or if you are in a browser:
