@@ -972,7 +972,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         } else {
             var sqlPtr = stringToNewUTF8(sql);
             try {
-                this.handleError(sqlite3_exec(this.db, sqlPtr, 0, 0, apiTemp));
+                // handleError reads the message from the connection: do not ask
+                // for a copy of it, that would have to be freed
+                this.handleError(sqlite3_exec(this.db, sqlPtr, 0, 0, NULL));
             } finally {
                 _free(sqlPtr);
             }
@@ -1171,10 +1173,15 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             throw "Nothing to prepare";
         }
         var stmt = new Statement(pStmt, this);
-        if (params != null) {
-            stmt.bind(params);
-        }
         this.statements[pStmt] = stmt;
+        if (params != null) {
+            try {
+                stmt.bind(params);
+            } catch (e) {
+                stmt.free();
+                throw e;
+            }
+        }
         return stmt;
     };
 
