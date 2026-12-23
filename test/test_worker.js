@@ -156,6 +156,20 @@ exports.test = async function test(SQL, assert) {
   data = await worker.postMessage({ action: "exec", sql: "SELECT log(100), log(2, 8)" });
   assert.deepEqual(data.results[0].values, [[Math.log(100), 3]],
     'Workers default to legacy overrides with native-only arities');
+
+  // Errors that sql.js throws as strings are reported too
+  await assert.rejects(
+    worker.postMessage({ action: "exec", sql: "" }),
+    (error) => error === "exec: Missing query string"
+  );
+  await assert.rejects(
+    worker.postMessage({ action: "exec", sql: "SELECT ?", params: [{}] }),
+    (error) => /^Wrong API use/.test(error)
+  );
+  await assert.rejects(
+    worker.postMessage({ action: "exec", sql: "SELECT nope" }),
+    (error) => error === "no such column: nope"
+  );
   await worker.worker.terminate();
 
   const nativeWorker = await SQLWorker.fromFile(path.join(__dirname, filename));
