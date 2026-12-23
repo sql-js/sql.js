@@ -275,7 +275,7 @@ Example:
 </script>
 ```
 ### Enabling BigInt support
-A ```BigInt``` parameter is bound as a 64-bit INTEGER, and binding one outside the 64-bit range throws a ```RangeError```. To read INTEGER values as ```BigInt```, pass the ```useBigInt``` option:
+A ```BigInt``` parameter is bound as a 64-bit INTEGER, and binding one outside the 64-bit range throws a ```RangeError```. A ```BigInt``` returned by a user-defined function is a 64-bit INTEGER too. To read INTEGER values as ```BigInt```, pass the ```useBigInt``` option:
 
 ```html
 <script>
