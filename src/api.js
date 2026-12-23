@@ -266,7 +266,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     var sqlite3_result_text = cwrap(
         "sqlite3_result_text",
         "",
-        ["number", "string", "number", "number"]
+        ["number", "number", "number", "number"]
     );
     var sqlite3_result_blob = cwrap(
         "sqlite3_result_blob",
@@ -281,7 +281,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     var sqlite3_result_error = cwrap(
         "sqlite3_result_error",
         "",
-        ["number", "string", "number"]
+        ["number", "number", "number"]
     );
 
     // https://www.sqlite.org/c3ref/aggregate_context.html
@@ -1408,7 +1408,14 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
                 sqlite3_result_double(cx, result);
                 break;
             case "string":
-                sqlite3_result_text(cx, result, lengthBytesUTF8(result), -1);
+                // The string can be larger than the stack. SQLite copies it.
+                var textptr = stringToNewUTF8(result);
+                if (textptr === NULL) {
+                    setFunctionError(cx, "out of memory");
+                    break;
+                }
+                sqlite3_result_text(cx, textptr, lengthBytesUTF8(result), -1);
+                _free(textptr);
                 break;
             case "object":
                 if (result === null) {
@@ -1419,11 +1426,10 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
                     sqlite3_result_blob(cx, blobptr, result.length, -1);
                     _free(blobptr);
                 } else {
-                    sqlite3_result_error(
-                        cx, (
-                            "Wrong API use : tried to return a value "
+                    setFunctionError(
+                        cx,
+                        "Wrong API use : tried to return a value "
                         + "of an unknown type (" + result + ")."
-                        ), -1
                     );
                 }
                 break;
@@ -1432,10 +1438,17 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         }
     };
     var setFunctionError = function setFunctionError(cx, error) {
-        // sqlite3_result_error takes a string: passing an Error object
-        // directly would report an empty message
-        var message = error instanceof Error ? error.message : String(error);
-        sqlite3_result_error(cx, message, -1);
+        // String(error) would add the name of the error to its message
+        var message;
+        try {
+            message = String(error instanceof Error ? error.message : error);
+        } catch (e) {
+            message = "The function threw a value that has no string form";
+        }
+        // The message can be larger than the stack. SQLite copies it.
+        var messagePtr = stringToNewUTF8(message);
+        sqlite3_result_error(cx, messagePtr, -1);
+        _free(messagePtr);
     };
 
     function getFunctionKey(name, arity) {
