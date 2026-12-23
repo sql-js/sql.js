@@ -1449,6 +1449,19 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         pointers.forEach(removeFunction);
     }
 
+    // Take ownership of the pointers SQLite now uses for a function. If SQLite
+    // refused them, it still uses the pointers of the previous definition.
+    function updateFunctionPointers(db, key, pointers, returnCode) {
+        if (returnCode !== SQLITE_OK) {
+            removeFunctionPointers(pointers);
+            db.handleError(returnCode);
+        }
+        if (db.functions.has(key)) {
+            removeFunctionPointers(db.functions.get(key));
+        }
+        db.functions.set(key, pointers);
+    }
+
     /** Register a custom function with SQLite
       @example <caption>Register a simple function</caption>
           db.create_function("addOne", function (x) {return x+1;})
@@ -1476,15 +1489,11 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             setFunctionResult(cx, result);
         }
         var key = getFunctionKey(name, func.length);
-        if (this.functions.has(key)) {
-            removeFunctionPointers(this.functions.get(key));
-            this.functions.delete(key);
-        }
         // The signature of the wrapped function is :
         // void wrapped(sqlite3_context *db, int argc, sqlite3_value **argv)
         var func_ptr = addFunction(wrapped_func, "viii");
-        this.functions.set(key, [func_ptr]);
-        this.handleError(sqlite3_create_function_v2(
+        var pointers = [func_ptr];
+        updateFunctionPointers(this, key, pointers, sqlite3_create_function_v2(
             this.db,
             name,
             func.length,
@@ -1597,10 +1606,6 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         }
 
         var key = getFunctionKey(name, step.length - 1);
-        if (this.functions.has(key)) {
-            removeFunctionPointers(this.functions.get(key));
-            this.functions.delete(key);
-        }
         // The signature of the wrapped function is :
         // void wrapped(sqlite3_context *db, int argc, sqlite3_value **argv)
         var step_ptr = addFunction(wrapped_step, "viii");
@@ -1608,7 +1613,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         // The signature of the wrapped function is :
         // void wrapped(sqlite3_context *db)
         var finalize_ptr = addFunction(wrapped_finalize, "vi");
-        this.functions.set(key, [step_ptr, finalize_ptr]);
+        var pointers = [step_ptr, finalize_ptr];
 
         // passing null to the sixth parameter defines this as an aggregate
         // function
@@ -1616,7 +1621,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         // > An aggregate SQL function requires an implementation of xStep and
         // > xFinal and NULL pointer must be passed for xFunc.
         // - http://www.sqlite.org/c3ref/create_function.html
-        this.handleError(sqlite3_create_function_v2(
+        updateFunctionPointers(this, key, pointers, sqlite3_create_function_v2(
             this.db,
             name,
             step.length - 1,
