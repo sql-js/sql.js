@@ -303,6 +303,26 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         ["number", "number", "number"]
     );
 
+    // An exception must not unwind SQLite's own stack frames, it would leave
+    // the connection with a statement that never ends. The first error thrown
+    // by an update hook is kept until SQLite returns, and thrown from here.
+    // Calls can be nested, when a callback queries the database: each one only
+    // throws the errors of the hooks that ran during it.
+    function throwUpdateHookErrors(db, callSqlite) {
+        var outerError = db.updateHookError;
+        var caught = null;
+        var ret;
+        db.updateHookError = null;
+        try {
+            ret = callSqlite();
+            caught = db.updateHookError;
+        } finally {
+            db.updateHookError = outerError;
+        }
+        if (caught) throw caught.error;
+        return ret;
+    }
+
     /**
     * @classdesc
     * Represents a prepared statement.
@@ -410,7 +430,10 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             throw "Statement closed";
         }
         this.pos = 1;
-        var ret = sqlite3_step(this.stmt);
+        var stmt = this.stmt;
+        var ret = throwUpdateHookErrors(this.db, function callStep() {
+            return sqlite3_step(stmt);
+        });
         switch (ret) {
             case SQLITE_ROW:
                 return true;
@@ -939,6 +962,8 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         this.statements = {};
         // Callback pointers for each user function, keyed by name and arity.
         this.functions = new Map();
+        // The first error thrown by the update hook in the running statement
+        this.updateHookError = null;
     }
 
     /** Execute an SQL query, ignoring the rows it returns.
@@ -972,7 +997,10 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         } else {
             var sqlPtr = stringToNewUTF8(sql);
             try {
-                this.handleError(sqlite3_exec(this.db, sqlPtr, 0, 0, apiTemp));
+                var db = this.db;
+                this.handleError(throwUpdateHookErrors(this, function call() {
+                    return sqlite3_exec(db, sqlPtr, 0, 0, apiTemp);
+                }));
             } finally {
                 _free(sqlPtr);
             }
@@ -1465,15 +1493,12 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         func
     ) {
         function wrapped_func(cx, argc, argv) {
-            var args = parseFunctionArguments(argc, argv);
-            var result;
             try {
-                result = func.apply(null, args);
+                var args = parseFunctionArguments(argc, argv);
+                setFunctionResult(cx, func.apply(null, args));
             } catch (error) {
                 setFunctionError(cx, error);
-                return;
             }
-            setFunctionResult(cx, result);
         }
         var key = getFunctionKey(name, func.length);
         if (this.functions.has(key)) {
@@ -1568,11 +1593,10 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             // Make sure that every path through the step and finalize
             // functions delete the state entry when done so we don't
             // leak memory and possibly stomp the init value of future calls
-            var currentState = getState(p);
-
-            var args = parseFunctionArguments(argc, argv);
-            var mergedArgs = [currentState].concat(args);
             try {
+                var currentState = getState(p);
+                var args = parseFunctionArguments(argc, argv);
+                var mergedArgs = [currentState].concat(args);
                 state.set(p, step.apply(null, mergedArgs));
             } catch (error) {
                 state.delete(p);
@@ -1581,19 +1605,16 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         }
 
         function wrapped_finalize(cx) {
-            var result;
             var p = sqlite3_aggregate_context(cx, 1);
             try {
                 // wrapped_step is never called when there are no rows to
                 // aggregate, so the state may not have been initialized yet
-                result = finalize(getState(p));
+                setFunctionResult(cx, finalize(getState(p)));
             } catch (error) {
-                state.delete(p);
                 setFunctionError(cx, error);
-                return;
+            } finally {
+                state.delete(p);
             }
-            setFunctionResult(cx, result);
-            state.delete(p);
         }
 
         var key = getFunctionKey(name, step.length - 1);
@@ -1643,6 +1664,10 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
      *
      * **Important notes:**
      * - The callback **MUST NOT** modify the database in any way
+     * - An error thrown by the callback does not stop the running statement,
+     *   and does not undo its changes. The first error is thrown by the method
+     *   that ran the SQL, once SQLite is done. {@link Database#run} without
+     *   parameters runs all the statements of its SQL string before that
      * - Only a single callback can be registered at a time
      * - Unregister the callback by passing `null`
      * - Not called for some updates like `ON REPLACE CONFLICT` and `TRUNCATE`
@@ -1708,9 +1733,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             return this;
         }
 
-        // void(*)(void *,int ,char const *,char const *,sqlite3_int64)
-        function wrappedCallback(
-            ignored,
+        var db = this;
+
+        function callHook(
             operationCode,
             databaseNamePtr,
             tableNamePtr,
@@ -1743,6 +1768,15 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             var rowId = Number(rowIdBigInt);
 
             callback(operation, databaseName, tableName, rowId);
+        }
+
+        // void(*)(void *,int ,char const *,char const *,sqlite3_int64)
+        function wrappedCallback(ignored, code, dbNamePtr, tablePtr, rowId) {
+            try {
+                callHook(code, dbNamePtr, tablePtr, rowId);
+            } catch (error) {
+                db.updateHookError = db.updateHookError || { error: error };
+            }
         }
 
         this.updateHookFunctionPtr = addFunction(wrappedCallback, "viiiij");
