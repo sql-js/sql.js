@@ -1156,6 +1156,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     @throws {SqliteError} If SQLite fails to prepare the SQL
      */
     Database.prototype.prepare = function prepare(sql, params) {
+        if (!this.db) {
+            throw new Error("Database closed");
+        }
         var sqlPtr = stringToNewUTF8(sql);
         try {
             setValue(apiTemp, 0, "i32");
@@ -1364,6 +1367,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     @return {number} the number of rows modified
     */
     Database.prototype.getRowsModified = function getRowsModified() {
+        if (!this.db) {
+            throw new Error("Database closed");
+        }
         return sqlite3_changes(this.db);
     };
 
@@ -1464,6 +1470,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         name,
         func
     ) {
+        if (!this.db) {
+            throw new Error("Database closed");
+        }
         function wrapped_func(cx, argc, argv) {
             var args = parseFunctionArguments(argc, argv);
             var result;
@@ -1532,6 +1541,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         name,
         aggregateFunctions
     ) {
+        if (!this.db) {
+            throw new Error("Database closed");
+        }
         // Default initializer and finalizer
         var init = aggregateFunctions["init"]
             || function init() { return null; };
@@ -1706,6 +1718,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         if (!callback) {
             // no new callback to register
             return this;
+        }
+        if (!this.db) {
+            throw new Error("Database closed");
         }
 
         // void(*)(void *,int ,char const *,char const *,sqlite3_int64)
