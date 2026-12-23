@@ -81,10 +81,17 @@ function onModuleReady(SQL) {
     }
 }
 
+// sql.js throws some of its errors as strings
+function getErrorMessage(err) {
+    return err && typeof err["message"] === "string"
+        ? err["message"]
+        : String(err);
+}
+
 function onError(err) {
     return postMessage({
         id: this["data"]["id"],
-        error: err["message"]
+        error: getErrorMessage(err)
     });
 }
 
@@ -119,10 +126,10 @@ if (typeof require === "function") {
 
     if (typeof process !== "undefined") {
         process.on("uncaughtException", function uncaughtException(err) {
-            postMessage({ error: err.message });
+            postMessage({ error: getErrorMessage(err) });
         });
         process.on("unhandledRejection", function unhandledRejection(err) {
-            postMessage({ error: err.message });
+            postMessage({ error: getErrorMessage(err) });
         });
     }
 }
