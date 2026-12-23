@@ -273,6 +273,11 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         "",
         ["number", "number", "number", "number"]
     );
+    var sqlite3_result_int64 = cwrap(
+        "sqlite3_result_int64",
+        "",
+        ["number", "number"]
+    );
     var sqlite3_result_int = cwrap(
         "sqlite3_result_int",
         "",
@@ -1399,6 +1404,17 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         }
         return args;
     };
+    var setBigIntResult = function setBigIntResult(cx, num) {
+        if (int64AsBigInt) {
+            sqlite3_result_int64(cx, num);
+        } else {
+            sqlite3_result_int64(
+                cx,
+                Number(BigInt.asIntN(32, num)),
+                Number(num >> BigInt(32))
+            );
+        }
+    };
     var setFunctionResult = function setFunctionResult(cx, result) {
         switch (typeof result) {
             case "boolean":
@@ -1424,6 +1440,17 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
                             "Wrong API use : tried to return a value "
                         + "of an unknown type (" + result + ")."
                         ), -1
+                    );
+                }
+                break;
+            case "bigint":
+                if (BigInt.asIntN(64, result) === result) {
+                    setBigIntResult(cx, result);
+                } else {
+                    setFunctionError(
+                        cx,
+                        "BigInt value is out of range for a 64-bit integer: "
+                        + result
                     );
                 }
                 break;
