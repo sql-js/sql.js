@@ -91,6 +91,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     var SQLITE_OK = 0;
     var SQLITE_BUSY = 5;
     var SQLITE_LOCKED = 6;
+    var SQLITE_NOMEM = 7;
     var SQLITE_ROW = 100;
     var SQLITE_DONE = 101;
     var SQLITE_INTEGER = 1;
@@ -108,6 +109,17 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     SQLITE_RESULT_CODES.forEach(function nameResultCode(name) {
         resultCodeNames[SQLITE_CONSTANTS[name]] = name;
     });
+    // _malloc and stringToNewUTF8 return a null pointer when the memory can't
+    // grow anymore. SQLite would take it for a NULL value or an empty query.
+    function checkAllocated(ptr) {
+        if (ptr === NULL) {
+            var err = new Error("out of memory");
+            err["code"] = "SQLITE_NOMEM";
+            err["errcode"] = SQLITE_NOMEM;
+            throw err;
+        }
+        return ptr;
+    }
     // var - cwrap function
     var sqlite3_open = cwrap("sqlite3_open", "number", ["string", "number"]);
     var sqlite3_close_v2 = cwrap("sqlite3_close_v2", "number", ["number"]);
@@ -602,7 +614,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             pos = this.pos;
             this.pos += 1;
         }
-        var strptr = stringToNewUTF8(string);
+        var strptr = checkAllocated(stringToNewUTF8(string));
         this.allocatedmem.push(strptr);
         this.db.handleError(sqlite3_bind_text(
             this.stmt,
@@ -619,7 +631,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             pos = this.pos;
             this.pos += 1;
         }
-        var blobptr = _malloc(array.length);
+        var blobptr = checkAllocated(_malloc(array.length));
         writeArrayToMemory(array, blobptr);
         this.allocatedmem.push(blobptr);
         this.db.handleError(sqlite3_bind_blob(
@@ -812,10 +824,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
      */
     function StatementIterator(sql, db) {
         this.db = db;
-        this.sqlPtr = stringToNewUTF8(sql);
-        if (this.sqlPtr === null) {
-            throw new Error("Unable to allocate memory for the SQL string");
-        }
+        this.sqlPtr = checkAllocated(stringToNewUTF8(sql));
         this.nextSqlPtr = this.sqlPtr;
         this.nextSqlString = null;
         this.activeStatement = null;
@@ -970,7 +979,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
                 stmt.free();
             }
         } else {
-            var sqlPtr = stringToNewUTF8(sql);
+            var sqlPtr = checkAllocated(stringToNewUTF8(sql));
             try {
                 this.handleError(sqlite3_exec(this.db, sqlPtr, 0, 0, apiTemp));
             } finally {
@@ -1058,7 +1067,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
         var originalSqlPtr = null;
         var currentSqlPtr = null;
         try {
-            originalSqlPtr = stringToNewUTF8(sql);
+            originalSqlPtr = checkAllocated(stringToNewUTF8(sql));
             currentSqlPtr = originalSqlPtr;
             var pzTail = stackAlloc(4);
             var results = [];
@@ -1158,6 +1167,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     Database.prototype.prepare = function prepare(sql, params) {
         var sqlPtr = stringToNewUTF8(sql);
         try {
+            checkAllocated(sqlPtr);
             setValue(apiTemp, 0, "i32");
             this.handleError(
                 sqlite3_prepare_v2_sqlptr(this.db, sqlPtr, -1, apiTemp, NULL)
@@ -1415,6 +1425,10 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
                     sqlite3_result_null(cx);
                 } else if (result.length != null) {
                     var blobptr = _malloc(result.length);
+                    if (blobptr === NULL) {
+                        setFunctionError(cx, "out of memory");
+                        break;
+                    }
                     writeArrayToMemory(result, blobptr);
                     sqlite3_result_blob(cx, blobptr, result.length, -1);
                     _free(blobptr);
