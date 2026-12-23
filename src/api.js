@@ -869,7 +869,6 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
             this.db.statements[pStmt] = this.activeStatement;
             return { value: this.activeStatement, done: false };
         } catch (e) {
-            this.nextSqlString = UTF8ToString(this.nextSqlPtr);
             this.finalize();
             throw e;
         } finally {
@@ -878,6 +877,9 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
     };
 
     StatementIterator.prototype.finalize = function finalize() {
+        if (this.sqlPtr === null) return;
+        // getRemainingSQL can't read the SQL string once it is freed
+        this.nextSqlString = UTF8ToString(this.nextSqlPtr);
         _free(this.sqlPtr);
         this.sqlPtr = null;
     };
@@ -901,7 +903,7 @@ Module["onRuntimeInitialized"] = function onRuntimeInitialized() {
      @return {String}
      */
     StatementIterator.prototype.getRemainingSQL = function getRemainder() {
-        // iff an exception occurred, we set the nextSqlString
+        // set when the iterator is finalized
         if (this.nextSqlString !== null) return this.nextSqlString;
         // otherwise, convert from nextSqlPtr
         return UTF8ToString(this.nextSqlPtr);
